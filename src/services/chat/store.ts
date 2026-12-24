@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { createId } from '../../utils/id.js'
 import { hasOwn } from '../../utils/object.js'
 import { adaptRequestForConnection, ApiError, streamMessage } from '../api/client.js'
-import type { CreateMessageRequest } from '../api/types.js'
+import { reasoningEffortLevels, type CreateMessageRequest } from '../api/types.js'
 import { DEFAULT_CONTEXT_WINDOW, generationParameters } from '../api/generation.js'
 import { supportsDeepSeekTitles, usesAnthropicWebSearch } from '../api/modelCapabilities.js'
 import { getApiConnection, supportsDeepSeekExtras, type ApiConnection } from '../api/connection.js'
@@ -19,7 +19,8 @@ import {
 } from '../api/errors.js'
 import { cancelUpload, describeUploadError, getUploadPurpose, uploadAttachment, useUploads } from '../attachments.js'
 import { encodeLocalImage, extractLocalAttachmentText, LocalAttachmentError, type LocalAttachmentContent } from '../localAttachments.js'
-import { clearFavoriteMessages, clearPinnedSessions, getActiveSearchApi, getModelReasoningProfile, removeFavoriteMessages, setPinnedSession, useSettings } from '../settings.js'
+import { clearFavoriteMessages, clearPinnedSessions, getActiveSearchApi, getModelReasoningProfile, removeFavoriteMessages, setModelReasoningProfile, setPinnedSession, useSettings } from '../settings.js'
+import { getReasoningEffortRejection, planReasoningEffortFallback } from '../api/reasoningEffort.js'
 import { appendBranch, getRoundMessageIds, getVisibleMessages, normalizeSession, removeBranchMessages, replaceSessionReply, selectVersion } from './branches.js'
 import * as db from './db.js'
 import { limitRequestImages } from './requestImages.js'
@@ -1519,6 +1520,11 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
   const effectiveBudget = () => Math.min(inputBudget ?? defaultInputBudget, contextWindow)
   const memoryBudget = () => Math.min(effectiveBudget(), generation.contextTokens ?? contextWindow)
   let retriedContextLimit = false
+  let retriedReasoningEffort = false
+  const modelRoute = { apiBaseUrl: connection.baseUrl, apiProtocol: connection.protocol, model }
+  let requestEffort: AssistantMessage['reasoningEffort'] = getModelReasoningProfile(modelRoute, model).parameterUnsupported
+    ? undefined
+    : initial.reasoningEffort
   let attachmentRetries = 0
   const repairedImageIds = new Set<string>()
   const serverExtras = extras
@@ -1797,8 +1803,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           ...generationParameters(generation, connection, initial.thinking ?? false),
           system: requiredSystem,
           messages,
-          thinking: { type: initial.thinking && initial.reasoningEffort !== 'none' ? 'enabled' : 'disabled' },
-          ...(initial.thinking && initial.reasoningEffort ? { reasoningEffort: initial.reasoningEffort } : {}),
+          thinking: { type: initial.thinking && requestEffort !== 'none' ? 'enabled' : 'disabled' },
+          ...(initial.thinking && requestEffort ? { reasoningEffort: requestEffort } : {}),
           safety_check: SAFETY_CHECK,
           tools: serverExtras ? serverTools(initial.search ?? false, model) : [],
           ...(serverExtras && supportsDeepSeekTitles(model) && titleRequests.has(controller) ? { title: { enabled: true } } : {}),
@@ -1908,6 +1914,33 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             retriedContextLimit = true
             inputBudget = budget
             learnedContextLimit = { route: contextRoute, key: apiKey, budget }
+            continue
+          }
+        }
+        // 推理档位/参数被 400 拒绝且尚未收到任何内容块：学习一次并重试，最多自动重试一次。
+        const effortRejection = submitted ? getReasoningEffortRejection(error) : null
+        if (effortRejection && submitted && !receivedContent && !retriedReasoningEffort) {
+          const profile = getModelReasoningProfile(modelRoute, model)
+          const plan = planReasoningEffortFallback(effortRejection, requestEffort, profile)
+          if (plan) {
+            retriedReasoningEffort = true
+            requestEffort = plan.nextEffort
+            reply = {
+              ...reply,
+              ...(requestEffort ? { reasoningEffort: requestEffort } : { reasoningEffort: undefined }),
+            }
+            const fallbackLevels = plan.parameterUnsupported
+              ? []
+              : plan.supportedLevels ?? (profile.supportedLevels.length > 0 ? profile.supportedLevels : [...reasoningEffortLevels])
+            setModelReasoningProfile(modelRoute, model, {
+              supportedLevels: fallbackLevels,
+              ...(plan.parameterUnsupported
+                ? { parameterUnsupported: true }
+                : plan.supportedLevels?.length
+                  ? { learned: true, visibleLevels: plan.visibleLevels ?? plan.supportedLevels }
+                  : {}),
+              selectedLevel: plan.nextEffort ?? null,
+            })
             continue
           }
         }

@@ -92,6 +92,10 @@ export type ModelReasoningProfile = {
   defaultLevel?: ReasoningEffort
   selectedLevel?: ReasoningEffort
   visibleLevels?: ReasoningEffort[]
+  /** 服务端明确拒绝推理强度参数本身，发送时省略该参数；手动选档可重新尝试。 */
+  parameterUnsupported?: boolean
+  /** supportedLevels 来自服务端报错学习而非官方 /models 元数据。 */
+  learned?: boolean
 }
 
 export type ModelPreset = {
@@ -309,17 +313,27 @@ const readModelReasoningProfiles = (): Record<string, ModelReasoningProfile> => 
       const supportedLevels = Array.isArray(profile.supportedLevels)
         ? [...new Set(profile.supportedLevels.filter(isReasoningEffort))]
         : []
-      if (supportedLevels.length === 0) {
+      const parameterUnsupported = profile.parameterUnsupported === true
+      if (supportedLevels.length === 0 && !parameterUnsupported) {
         return []
       }
-      const visibleLevels = Array.isArray(profile.visibleLevels)
-        ? [...new Set(profile.visibleLevels.filter((level): level is ReasoningEffort => isReasoningEffort(level) && supportedLevels.includes(level)))]
-        : undefined
+      const visiblePool = parameterUnsupported ? reasoningEffortLevels : supportedLevels
+      const visible = Array.isArray(profile.visibleLevels)
+        ? [...new Set(profile.visibleLevels.filter((level): level is ReasoningEffort => isReasoningEffort(level) && visiblePool.includes(level)))]
+        : []
+      const visibleLevels = visible.length > 0 ? visible : undefined
       const defaultLevel = isReasoningEffort(profile.defaultLevel) && supportedLevels.includes(profile.defaultLevel)
         ? profile.defaultLevel as ReasoningEffort : undefined
-      const selectedLevel = isReasoningEffort(profile.selectedLevel) && supportedLevels.includes(profile.selectedLevel)
+      const selectedLevel = !parameterUnsupported && isReasoningEffort(profile.selectedLevel) && supportedLevels.includes(profile.selectedLevel)
         ? profile.selectedLevel as ReasoningEffort : undefined
-      return [[key, { supportedLevels, ...(defaultLevel ? { defaultLevel } : {}), ...(selectedLevel ? { selectedLevel } : {}), ...(visibleLevels ? { visibleLevels } : {}) }]]
+      return [[key, {
+        supportedLevels,
+        ...(defaultLevel ? { defaultLevel } : {}),
+        ...(selectedLevel ? { selectedLevel } : {}),
+        ...(visibleLevels ? { visibleLevels } : {}),
+        ...(parameterUnsupported ? { parameterUnsupported } : {}),
+        ...(profile.learned === true && !parameterUnsupported && supportedLevels.length > 0 ? { learned: true } : {}),
+      }]]
     }))
   } catch {
     return {}
@@ -505,22 +519,40 @@ export const getModelReasoningProfile = (
 export const setModelReasoningProfile = (
   route: ModelRoute,
   model: string,
-  update: { supportedLevels: ReasoningEffort[]; defaultLevel?: ReasoningEffort }
+  update: {
+    supportedLevels: ReasoningEffort[]
+    defaultLevel?: ReasoningEffort
+    parameterUnsupported?: boolean
+    learned?: boolean
+    selectedLevel?: ReasoningEffort | null
+    visibleLevels?: ReasoningEffort[]
+  }
 ) => {
   let profiles = { ...useSettings.getState().modelReasoningProfiles }
   const key = reasoningProfileKey(route, model)
   const previous = profiles[key]
   const supportedLevels = [...new Set(update.supportedLevels.filter((level) => reasoningEffortLevels.includes(level)))]
-  if (supportedLevels.length === 0) {
+  const parameterUnsupported = update.parameterUnsupported === true
+  if (supportedLevels.length === 0 && !parameterUnsupported) {
     profiles = Object.fromEntries(Object.entries(profiles).filter(([profileKey]) => profileKey !== key))
   } else {
-    const defaultLevel = update.defaultLevel && supportedLevels.includes(update.defaultLevel) ? update.defaultLevel : undefined
-    const selectedLevel = previous?.selectedLevel && supportedLevels.includes(previous.selectedLevel) ? previous.selectedLevel : undefined
+    const defaultCandidate = update.defaultLevel ?? previous?.defaultLevel
+    const defaultLevel = defaultCandidate && supportedLevels.includes(defaultCandidate) ? defaultCandidate : undefined
+    const requestedSelection = update.selectedLevel === undefined ? previous?.selectedLevel : update.selectedLevel ?? undefined
+    const selectedLevel = !parameterUnsupported && requestedSelection && supportedLevels.includes(requestedSelection)
+      ? requestedSelection : undefined
+    const visiblePool = parameterUnsupported && supportedLevels.length === 0 ? reasoningEffortLevels : supportedLevels
+    const rawVisible = update.visibleLevels ?? previous?.visibleLevels
+    const visibleFiltered = rawVisible ? [...new Set(rawVisible.filter((level) => visiblePool.includes(level)))] : []
+    const visibleLevels = visibleFiltered.length > 0 ? visibleFiltered : undefined
+    const learned = update.learned === true && !parameterUnsupported && supportedLevels.length > 0
     profiles[key] = {
       supportedLevels,
       ...(defaultLevel ? { defaultLevel } : {}),
       ...(selectedLevel ? { selectedLevel } : {}),
-      ...(previous?.visibleLevels ? { visibleLevels: previous.visibleLevels.filter((level) => supportedLevels.includes(level)) } : {}),
+      ...(visibleLevels ? { visibleLevels } : {}),
+      ...(parameterUnsupported ? { parameterUnsupported } : {}),
+      ...(learned ? { learned } : {}),
     }
   }
   saveModelReasoningProfiles(profiles)
@@ -530,7 +562,12 @@ export const setModelReasoningProfile = (
 export const setModelReasoningEffort = (route: ModelRoute, model: string, selectedLevel: ReasoningEffort | undefined) => {
   const profiles = { ...useSettings.getState().modelReasoningProfiles }
   const key = reasoningProfileKey(route, model)
-  const current = profiles[key] ?? { supportedLevels: [...reasoningEffortLevels], visibleLevels: ['low', 'high', 'max'] as ReasoningEffort[] }
+  let current = profiles[key] ?? { supportedLevels: [...reasoningEffortLevels], visibleLevels: ['low', 'high', 'max'] as ReasoningEffort[] }
+  if (current.parameterUnsupported && selectedLevel !== undefined) {
+    current = { ...current, supportedLevels: [...reasoningEffortLevels] }
+    delete current.parameterUnsupported
+    delete current.learned
+  }
   if (selectedLevel !== undefined && !current.supportedLevels.includes(selectedLevel)) {
     return
   }
@@ -543,7 +580,8 @@ export const setModelVisibleReasoningLevels = (route: ModelRoute, model: string,
   const profiles = { ...useSettings.getState().modelReasoningProfiles }
   const key = reasoningProfileKey(route, model)
   const current = profiles[key] ?? { supportedLevels: [...reasoningEffortLevels], visibleLevels: ['low', 'high', 'max'] as ReasoningEffort[] }
-  const visible = [...new Set(visibleLevels.filter((level) => current.supportedLevels.includes(level)))]
+  const pool = current.parameterUnsupported && current.supportedLevels.length === 0 ? reasoningEffortLevels : current.supportedLevels
+  const visible = [...new Set(visibleLevels.filter((level) => pool.includes(level)))]
   if (visible.length === 0) {
     return
   }

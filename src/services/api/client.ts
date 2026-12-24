@@ -178,6 +178,85 @@ export const fetchOfficialModelReasoningLevels = async (
   }
 }
 
+/**
+ * 查询当前接口自身的 /models 中的推理档位元数据（不生成内容、不消耗推理 token）。
+ * 兼容 DeepSeek 的 effort.supported_levels 与 OpenRouter 的 reasoning.supported_efforts；
+ * 不改动上方仅限官方 DeepSeek 的查询函数契约。接口无这些字段时返回 {}，请求失败返回 null。
+ */
+export const fetchCompatibleModelReasoningLevels = async (
+  apiKey: string,
+  baseUrl: string,
+  signal?: AbortSignal
+): Promise<Record<string, { supportedLevels: ReasoningEffort[]; defaultLevel?: ReasoningEffort }> | null> => {
+  let url: string
+  try {
+    url = apiEndpoint(baseUrl, 'v1/models')
+  } catch {
+    return null
+  }
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  signal?.addEventListener('abort', abort, { once: true })
+  if (signal?.aborted) {
+    controller.abort()
+  }
+  const timeout = setTimeout(abort, 10_000)
+  try {
+    const response = await request(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+      credentials: 'omit',
+      signal: controller.signal,
+    }, false)
+    const value: unknown = await response.json().catch(() => null)
+    if (typeof value !== 'object' || value === null || !('data' in value) || !Array.isArray(value.data)) {
+      return null
+    }
+    const allowed = new Set<string>(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+    const readEntry = (item: Record<string, unknown>) => {
+      const effort = 'effort' in item && item.effort && typeof item.effort === 'object' ? item.effort as Record<string, unknown> : undefined
+      const reasoning = 'reasoning' in item && item.reasoning && typeof item.reasoning === 'object' ? item.reasoning as Record<string, unknown> : undefined
+      const rawLevels = effort && Array.isArray(effort.supported_levels)
+        ? effort.supported_levels
+        : reasoning && Array.isArray(reasoning.supported_efforts)
+          ? reasoning.supported_efforts
+          : undefined
+      if (!rawLevels) {
+        return undefined
+      }
+      const supportedLevels = [...new Set(rawLevels.filter((level): level is ReasoningEffort =>
+        typeof level === 'string' && allowed.has(level) && level !== 'none'
+      ))]
+      if (supportedLevels.length === 0) {
+        return undefined
+      }
+      const rawDefault = effort && typeof effort.default_level === 'string'
+        ? effort.default_level
+        : reasoning && typeof reasoning.default_effort === 'string'
+          ? reasoning.default_effort
+          : undefined
+      const defaultLevel = rawDefault && supportedLevels.includes(rawDefault as ReasoningEffort)
+        ? rawDefault as ReasoningEffort : undefined
+      return { supportedLevels, ...(defaultLevel ? { defaultLevel } : {}) }
+    }
+    return Object.fromEntries(value.data.flatMap((item: unknown) => {
+      if (!item || typeof item !== 'object' || !('id' in item) || typeof item.id !== 'string') {
+        return []
+      }
+      const profile = readEntry(item as Record<string, unknown>)
+      return profile ? [[item.id, profile]] : []
+    }))
+  } catch (error) {
+    if (signal?.aborted) {
+      throw error
+    }
+    return null
+  } finally {
+    clearTimeout(timeout)
+    signal?.removeEventListener('abort', abort)
+  }
+}
+
 /** 兼容旧的 Key 校验入口，使用当前设置中的服务地址。 */
 export const verifyApiKey = async (apiKey: string, signal?: AbortSignal): Promise<void> => {
   await fetchModels(apiKey, getApiConnection().baseUrl, signal)

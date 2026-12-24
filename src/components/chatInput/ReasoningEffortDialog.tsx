@@ -31,6 +31,8 @@ export const ReasoningEffortDialog = ({
   loading,
   visibleLevels,
   customizable,
+  hint,
+  onReset,
   onSelect,
   onVisibleLevelsChange,
   onClose,
@@ -43,6 +45,8 @@ export const ReasoningEffortDialog = ({
   loading: boolean
   visibleLevels: readonly ReasoningEffortLevel[]
   customizable: boolean
+  hint?: string
+  onReset?: () => void
   onSelect: (level: ReasoningEffortLevel | null) => void
   onVisibleLevelsChange: (levels: ReasoningEffortLevel[]) => void
   onClose: () => void
@@ -104,17 +108,25 @@ export const ReasoningEffortDialog = ({
           <strong>{currentLevel ? t(labels[currentLevel]) : t('reasoningEffortDefault')}</strong>
           <span>{t('reasoningEffortCurrent')}</span>
         </div>
-        {customizable ? (
-          <button
-            type="button"
-            className={styles.customize}
-            aria-expanded={customizing}
-            onClick={() => setCustomizing((value) => !value)}
-          >
-            {t('reasoningEffortCustomize')}
-          </button>
-        ) : null}
+        <div className={styles.actions}>
+          {onReset ? (
+            <button type="button" className={styles.customize} onClick={onReset}>
+              {t('reasoningEffortReset')}
+            </button>
+          ) : null}
+          {customizable ? (
+            <button
+              type="button"
+              className={styles.customize}
+              aria-expanded={customizing}
+              onClick={() => setCustomizing((value) => !value)}
+            >
+              {t('reasoningEffortCustomize')}
+            </button>
+          ) : null}
+        </div>
       </div>
+      {hint ? <p className={styles.hint}>{hint}</p> : null}
       {loading ? (
         <p className={styles.empty}>{t('reasoningEffortLoading')}</p>
       ) : availableLevels.length > 0 ? (

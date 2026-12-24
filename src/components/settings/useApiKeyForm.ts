@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, fetchModels, fetchOfficialModelReasoningLevels } from '../../services/api/client.js'
+import { ApiError, fetchCompatibleModelReasoningLevels, fetchModels, fetchOfficialModelReasoningLevels } from '../../services/api/client.js'
 import { DEEPSEEK_OFFICIAL_API_URL, InsecurePublicApiUrlError, normalizeApiBaseUrl } from '../../services/api/connection.js'
 import { classifyApiError } from '../../services/api/errors.js'
 import { DEFAULT_DEEPSEEK_SEARCH_API_BASE_URL, getActiveModelPreset, setApiConnection, setModelReasoningProfile, useSettings, type ApiProtocol, type ModelPreset } from '../../services/settings.js'
@@ -59,8 +59,11 @@ export const useApiKeyForm = () => {
     setStatus(null)
     setFailure(null)
     try {
+      const officialHost = new URL(url).hostname === 'api.deepseek.com'
       const reasoningTask: ReturnType<typeof fetchOfficialModelReasoningLevels> = action === 'models'
-        ? fetchOfficialModelReasoningLevels(value.trim(), url, controller.signal).catch(() => null)
+        ? (officialHost
+            ? fetchOfficialModelReasoningLevels(value.trim(), url, controller.signal)
+            : fetchCompatibleModelReasoningLevels(value.trim(), url, controller.signal)).catch(() => null)
         : Promise.resolve(null)
       const [available, reasoningProfiles] = await Promise.all([
         fetchModels(value.trim(), url, controller.signal),
@@ -73,11 +76,15 @@ export const useApiKeyForm = () => {
         setModels(available)
         if (reasoningProfiles) {
           for (const modelId of available) {
-            setModelReasoningProfile(
-              { apiBaseUrl: url, apiProtocol: protocol, model: modelId },
-              modelId,
-              reasoningProfiles[modelId] ?? { supportedLevels: [] }
-            )
+            const profile = reasoningProfiles[modelId]
+            // 官方元数据为准可清空旧项；第三方只写入明确查到的模型，避免抹掉报错学到的档位。
+            if (officialHost || profile) {
+              setModelReasoningProfile(
+                { apiBaseUrl: url, apiProtocol: protocol, model: modelId },
+                modelId,
+                profile ?? { supportedLevels: [] }
+              )
+            }
           }
         }
         if (!available.includes(model)) {

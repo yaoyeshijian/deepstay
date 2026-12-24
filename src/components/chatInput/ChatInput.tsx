@@ -12,7 +12,7 @@ import {
 } from '../base/icons.js'
 import { applyModelPreset, getModelReasoningProfile, presetMatchesRoute, presetSupportsRouteModel, setModel, setModelReasoningEffort, setModelReasoningProfile, setModelVisibleReasoningLevels, setSearch, setThinking, useSettings } from '../../services/settings.js'
 import { supportsDeepSeekExtras } from '../../services/api/connection.js'
-import { fetchOfficialModelReasoningLevels } from '../../services/api/client.js'
+import { fetchCompatibleModelReasoningLevels, fetchOfficialModelReasoningLevels } from '../../services/api/client.js'
 import { reasoningEffortLevels, type FilePurpose, type ReasoningEffort } from '../../services/api/types.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { compactSession, editMessage, getEffectiveContextInputBudget, sendMessage, serverTools, stopReply, SYSTEM_PROMPT, useChatStore } from '../../services/chat/store.js'
@@ -119,10 +119,17 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
   const officialDeepSeek = (() => {
     try { return new URL(apiBaseUrl).hostname === 'api.deepseek.com' } catch { return false }
   })()
-  const reasoningLevels = officialDeepSeek ? reasoningProfile.supportedLevels : reasoningEffortLevels
+  const parameterUnsupported = reasoningProfile.parameterUnsupported === true
+  const customProfileLevels = !officialDeepSeek && !parameterUnsupported && reasoningProfile.supportedLevels.length > 0
+    ? reasoningProfile.supportedLevels
+    : null
+  const customLevelsCalibrated = customProfileLevels !== null && customProfileLevels.length < reasoningEffortLevels.length
+  const reasoningLevels = officialDeepSeek ? reasoningProfile.supportedLevels : customProfileLevels ?? reasoningEffortLevels
   const visibleReasoningLevels = officialDeepSeek
     ? reasoningLevels
-    : reasoningProfile.visibleLevels ?? ['low', 'high', 'max'] as ReasoningEffort[]
+    : reasoningProfile.visibleLevels?.length
+      ? reasoningProfile.visibleLevels
+      : customProfileLevels ?? ['low', 'high', 'max'] as ReasoningEffort[]
   const displayedReasoningEffort = reasoningProfile.selectedLevel ?? reasoningProfile.defaultLevel ?? null
   const system = useSettings((state) => state.generation.system)
   const automaticCompaction = useSettings((state) => state.contextMemoryEnabled)
@@ -155,6 +162,7 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
   const togglesRef = useRef<HTMLDivElement>(null)
   const reasoningAnchor = useRef<HTMLButtonElement | null>(null)
   const documentUploadConfirmed = useRef(false)
+  const checkedCustomMetadata = useRef(new Set<string>())
   const [documentUpload, setDocumentUpload] = useState<{ files: File[]; purpose: FilePurpose } | null>(null)
   const [reasoningDialogOpen, setReasoningDialogOpen] = useState(false)
   const [reasoningMetadataLoading, setReasoningMetadataLoading] = useState(false)
@@ -162,7 +170,25 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
   const openReasoningDialog = (anchor: HTMLButtonElement) => {
     reasoningAnchor.current = anchor
     setReasoningDialogOpen(true)
-    if (!officialDeepSeek || reasoningProfile.supportedLevels.length > 0 || !apiKey || reasoningMetadataLoading) {
+    if (!officialDeepSeek) {
+      const metadataKey = `${apiBaseUrl}|${apiProtocol}|${model}`
+      if (parameterUnsupported || !apiKey || reasoningMetadataLoading || checkedCustomMetadata.current.has(metadataKey)) {
+        return
+      }
+      setReasoningMetadataLoading(true)
+      void fetchCompatibleModelReasoningLevels(apiKey, apiBaseUrl).then((profiles) => {
+        if (!profiles) {
+          return
+        }
+        checkedCustomMetadata.current.add(metadataKey)
+        const profile = profiles[model]
+        if (profile) {
+          setModelReasoningProfile(currentRoute, model, profile)
+        }
+      }).catch(() => undefined).finally(() => setReasoningMetadataLoading(false))
+      return
+    }
+    if (reasoningProfile.supportedLevels.length > 0 || !apiKey || reasoningMetadataLoading) {
       return
     }
     setReasoningMetadataLoading(true)
@@ -625,6 +651,18 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
         loading={reasoningMetadataLoading}
         visibleLevels={visibleReasoningLevels as readonly ReasoningEffortLevel[]}
         customizable={!officialDeepSeek}
+        hint={!officialDeepSeek && parameterUnsupported
+          ? t('reasoningEffortAutoOmitHint')
+          : customLevelsCalibrated
+            ? t('reasoningEffortLearnedHint')
+            : undefined}
+        onReset={!officialDeepSeek && (parameterUnsupported || customLevelsCalibrated) ? () => {
+          setModelReasoningProfile(currentRoute, model, {
+            supportedLevels: [...reasoningEffortLevels],
+            visibleLevels: ['low', 'high', 'max'],
+            selectedLevel: null,
+          })
+        } : undefined}
         onSelect={(level) => setModelReasoningEffort(currentRoute, model, (level ?? undefined) as ReasoningEffort | undefined)}
         onVisibleLevelsChange={(levels) => setModelVisibleReasoningLevels(currentRoute, model, levels as ReasoningEffort[])}
         onClose={() => setReasoningDialogOpen(false)}
