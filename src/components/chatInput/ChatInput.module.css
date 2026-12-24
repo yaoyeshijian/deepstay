@@ -396,3 +396,16 @@
     cursor: not-allowed;
   }
 }
+
+.thinkingGroup {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.effortChip {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 0.75rem;
+}

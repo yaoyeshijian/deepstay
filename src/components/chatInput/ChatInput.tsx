@@ -46,7 +46,7 @@ import { VoiceButton } from './VoiceButton.js'
 import { Spectrum } from './Spectrum.js'
 import { ComposerMetrics } from './ComposerMetrics.js'
 import { useContextPrediction } from './useContextPrediction.js'
-import { useTranslate } from '../../i18n/index.js'
+import { useTranslate, type TranslationKey } from '../../i18n/index.js'
 import styles from './ChatInput.module.css'
 import { Menu } from '../base/Menu.js'
 import { startVoiceCall } from '../../services/speech/voiceCall.js'
@@ -75,6 +75,17 @@ export const ChatInput = memo(function ChatInput({ sessionId, latestReply, editi
     />
   )
 })
+
+const REASONING_EFFORT_LABELS: Record<ReasoningEffort, TranslationKey> = {
+  none: 'reasoningEffortNone',
+  minimal: 'reasoningEffortMinimal',
+  low: 'reasoningEffortLow',
+  medium: 'reasoningEffortMedium',
+  high: 'reasoningEffortHigh',
+  xhigh: 'reasoningEffortXhigh',
+  max: 'reasoningEffortMax',
+  ultra: 'reasoningEffortUltra',
+}
 
 const Input = ({ sessionId, latestReply, editing }: InputProps) => {
   const t = useTranslate()
@@ -505,18 +516,48 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
       <div className={styles.functionRow}>
         {/* 深度思考 / 智能搜索开关，tooltip 在按钮上方 */}
         <div ref={togglesRef} className={styles.toggles}>
-          <Tooltip content={t('deactivatedThinkTooltip')}>
-            <button
-              type="button"
-              className={clsx(styles.toggle, thinking && styles.selected)}
-              aria-label={t('thinkingSwitch')}
-              aria-pressed={thinking}
-              onClick={() => setThinking(!thinking)}
-            >
-              <IconThinkOutline14 />
-              <span className={styles.toggleLabel}>{t('thinkingSwitch')}</span>
-            </button>
-          </Tooltip>
+          <div className={styles.thinkingGroup}>
+            <Tooltip content={t('deactivatedThinkTooltip')}>
+              <button
+                type="button"
+                className={clsx(styles.toggle, thinking && styles.selected)}
+                aria-label={t('thinkingSwitch')}
+                aria-pressed={thinking}
+                onClick={(event) => {
+                  const next = !thinking
+                  setThinking(next)
+                  if (next) {
+                    openReasoningDialog(event.currentTarget)
+                  } else {
+                    setReasoningDialogOpen(false)
+                  }
+                }}
+              >
+                <IconThinkOutline14 />
+                <span className={styles.toggleLabel}>{t('thinkingSwitch')}</span>
+              </button>
+            </Tooltip>
+            {thinking ? (
+              <Tooltip content={t('reasoningEffortTitle')}>
+                <button
+                  type="button"
+                  className={clsx(styles.toggle, styles.effortChip)}
+                  aria-label={t('reasoningEffortTitle')}
+                  aria-haspopup="dialog"
+                  aria-expanded={reasoningDialogOpen}
+                  onClick={(event) => {
+                    if (reasoningDialogOpen) {
+                      setReasoningDialogOpen(false)
+                    } else {
+                      openReasoningDialog(event.currentTarget)
+                    }
+                  }}
+                >
+                  <span>{displayedReasoningEffort ? t(REASONING_EFFORT_LABELS[displayedReasoningEffort]) : t('reasoningEffortTitle')}</span>
+                </button>
+              </Tooltip>
+            ) : null}
+          </div>
           {searchAvailable ? <Tooltip content={t('deactivatedSearchTooltip')}>
             <button
               type="button"
