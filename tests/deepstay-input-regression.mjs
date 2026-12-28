@@ -21,7 +21,7 @@ const mocks = new Map([
   ['./useContextPrediction.js', 'export const useContextPrediction=(options,paused)=>{globalThis.__estimated.push({...options,paused});return {estimate:paused?undefined:{system:5,tools:options.tools.length,messages:200},estimating:false}};'],
   ['../../services/characters.js', 'export const characterSystemPrompt=base=>base;'],
   ['../../app/viewport.js', 'export const useIsMobile=()=>globalThis.__mobile;'],
-  ['../../services/chat/store.js', 'export const getEffectiveContextInputBudget=()=>globalThis.__settings.generation.contextTokens??1000000;export const SYSTEM_PROMPT="default system";export const serverTools=search=>search?["read","search"]:["read"];export const editMessage=(...args)=>{globalThis.__edits.push(args);return globalThis.__editAllowed};export const sendMessage=id=>{globalThis.__sent++;globalThis.__sentRequests.push({id,draft:globalThis.__draft});return true}; export const compactSession=async id=>{globalThis.__compacted.push(id);return globalThis.__compactionResult??"saved"}; export const stopReply=()=>{}; export const useChatStore=Object.assign(select=>select(globalThis.__chat),{getState:()=>globalThis.__chat,subscribe:()=>()=>{}});'],
+  ['../../services/chat/store.js', 'export const getEffectiveContextInputBudget=()=>globalThis.__settings.generation.contextTokens??1000000;export const SYSTEM_PROMPT="default system";export const serverTools=search=>search?["read","search"]:["read"];export const editMessage=(...args)=>{globalThis.__edits.push(args);return globalThis.__editAllowed};export const sendMessage=id=>{globalThis.__sent++;globalThis.__sentRequests.push({id,draft:globalThis.__draft});return true}; export const compactSession=async id=>{globalThis.__compacted.push(id);return globalThis.__compactionResult??"saved"}; export const setSessionContextMemoryRetention=(id,v)=>{globalThis.__chatRetentionCalls=(globalThis.__chatRetentionCalls||[]).concat([[id,v]]);}; export const stopReply=()=>{}; export const useChatStore=Object.assign(select=>select(globalThis.__chat),{getState:()=>globalThis.__chat,subscribe:()=>()=>{}});'],
   ['../../utils/object.js', 'export const hasOwn=(object,key)=>Object.hasOwn(object,key);'],
   ['../../services/chat/drafts.js', 'export const EMPTY_DRAFT={text:"",attachments:[]}; export const useDrafts=select=>select({drafts:{get:()=>globalThis.__draft}}); export const getDraft=()=>globalThis.__draft; export const prepareDraftMessage=draft=>draft.text.trim()||draft.attachments.length?{text:draft.text,files:draft.attachments}:null; export const setDraftText=(_id,text)=>{globalThis.__draft.text=text}; export const retryDraftAttachment=(...args)=>globalThis.__retries.push(args); export const removeDraftAttachment=()=>{}; export const addDraftFiles=(...args)=>{globalThis.__fileBatches.push(args);return null};'],
   ['../../services/speech/readAloud.js', 'export const stopReadAloud=()=>{};'],
@@ -280,6 +280,12 @@ try {
   tree = Input({ sessionId: 'imported-chat' })
   metrics = find(tree, node => node.type?.name === 'ComposerMetrics')
   assert.equal(metrics.props.estimatedContext.messages, 200)
+  globalThis.__chat.sessionCache['imported-chat'].contextMemory.retention = 'fidelity'
+  tree = Input({ sessionId: 'imported-chat' })
+  metrics = find(tree, node => node.type?.name === 'ComposerMetrics')
+  assert.equal(metrics.props.retention, 'fidelity', 'Composer metrics shows the session-specific retention profile')
+  metrics.props.onSelectRetention('economy')
+  assert.deepEqual(globalThis.__chatRetentionCalls.at(-1), ['imported-chat', 'economy'])
   assert.equal(globalThis.__estimated.at(-1).system, 'Custom system')
   assert.equal(globalThis.__estimated.at(-1).session.contextMemory.fixed, 'Session facts', 'Fixed memory is handed to the checkpoint-aware prediction service')
   assert.equal(globalThis.__estimated.at(-1).text, 'Unsent draft')

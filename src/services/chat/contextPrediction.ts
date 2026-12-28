@@ -7,7 +7,6 @@ import { loadDerivedMemory } from './db.js'
 import { toRequestMessages } from './reply.js'
 import type { ContextEstimate } from './replyMetrics.js'
 import type { FileAttachment, Session, UserMessage } from './types.js'
-import type { ContextMemoryRetention } from './memoryTypes.js'
 
 export type ContextPredictionOptions = {
   session?: Session
@@ -22,7 +21,6 @@ export type ContextPredictionOptions = {
   memoryBudget?: number
   automaticCompaction?: boolean
   replayMemorySnapshots?: boolean
-  retention?: ContextMemoryRetention
   latestReminder?: string
   signal: AbortSignal
 }
@@ -52,7 +50,7 @@ export const predictNextContext = async (options: ContextPredictionOptions): Pro
     inputBudget: memoryBudget,
     requestOverhead: estimateContextTokens(system + (latestReminder ?? '') + JSON.stringify(tools)) + 256,
     replayMemorySnapshots: options.replayMemorySnapshots,
-    retention: options.retention,
+    retention: session?.contextMemory?.retention,
   })
   checkAbort(signal)
   const request: CreateMessageRequest = {

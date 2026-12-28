@@ -44,7 +44,7 @@ import {
 } from './contextMemory.js'
 import { fitRequestHistory, getRetryInputBudget } from './contextLimit.js'
 import { memoryText } from './memoryRecords.js'
-import type { MemoryRecord, MemoryState, MemoryUpdate } from './memoryTypes.js'
+import type { ContextMemoryRetention, MemoryRecord, MemoryState, MemoryUpdate } from './memoryTypes.js'
 import {
   applyEvent,
   canContinueReply,
@@ -685,6 +685,19 @@ export const setSessionContextMemory = (sessionId: string, fixed: string) => {
   persist(sessionId)
 }
 
+/** 每个对话独立的压缩保留档位，存入 session.contextMemory.retention，随会话落库。 */
+export const setSessionContextMemoryRetention = (sessionId: string, retention: ContextMemoryRetention) => {
+  const current = getSession(sessionId)
+  if (!current || deletingSessions.has(sessionId) || (current.contextMemory?.retention ?? 'balanced') === retention) {
+    return
+  }
+  updateSession(sessionId, (session) => ({
+    ...session,
+    contextMemory: { fixed: '', ...session.contextMemory, retention },
+  }))
+  void persist(sessionId)
+}
+
 export const setFileContextExcluded = (sessionId: string, fileId: string, excluded: boolean): Promise<boolean> => {
   if (get().importingHistory || get().streaming[sessionId] || deletingSessions.has(sessionId) || !getSession(sessionId)) {
     return Promise.resolve(false)
@@ -933,7 +946,7 @@ export const compactSession = async (
       model: settings.model,
       signal,
       inputBudget: getEffectiveContextInputBudget(),
-      retention: useSettings.getState().contextMemoryRetention,
+      retention: session.contextMemory?.retention,
       autoPinMemory: settings.autoPinMemory,
       pinApprovalRequired: settings.memoryPinApproval,
       outputReserve: settings.generation.maxTokens,
@@ -1736,7 +1749,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             apiKey,
             thinking: initial.thinking ?? false,
             replayMemorySnapshots: useSettings.getState().replayMemorySnapshots,
-            retention: useSettings.getState().contextMemoryRetention,
+            retention: sourceSession?.contextMemory?.retention,
             autoPinMemory: useSettings.getState().autoPinMemory,
             pinApprovalRequired: useSettings.getState().memoryPinApproval,
             connection,

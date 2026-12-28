@@ -128,6 +128,8 @@ export type Message = UserMessage | AssistantMessage
 /** 摘要仅作为发送上下文的缓存；原始消息仍完整保存在会话中。 */
 export type ContextMemory = {
   fixed: string
+  /** 当前会话独立的压缩后记忆保留档位；未设置视为 'balanced'。 */
+  retention?: import('./memoryTypes.js').ContextMemoryRetention
   cache?: {
     provider: string
     model: string

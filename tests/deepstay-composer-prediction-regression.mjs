@@ -66,7 +66,17 @@ try {
   nodes = all(ComposerMetrics({ ...props, latestReply: { ...latestReply, status: 'streaming' }, estimatedContext: undefined }))
   assert.ok(nodes.includes('composerContextPending'))
   assert.ok(!nodes.some(node => typeof node === 'string' && node.startsWith('composerCacheHit:')), 'Provisional stream usage never publishes a cache percentage')
-  console.log('Composer context: next input estimate, independent finalized cache/speed and last actual, pending and unavailable states passed')
+  // Per-chat retention blue label sits in the metrics row; passing retention opens its three options in the stubbed state.
+  assert.ok(!nodes.includes('composerRetentionBalanced'), 'No retention label when session has not provided one')
+  const chosen = []
+  const withRetention = all(ComposerMetrics({ ...props, retention: 'fidelity', onSelectRetention: (value) => chosen.push(value) }))
+  assert.ok(withRetention.includes('composerRetentionFidelity'), 'Blue label shows the current chat retention level')
+  const options = withRetention.filter((node) => node?.props?.role === 'menuitemradio')
+  assert.equal(options.length, 3)
+  const economyButton = options.find((node) => node.props['aria-checked'] === false)
+  economyButton.props.onClick()
+  assert.deepEqual(chosen, ['economy'], 'Picking a menu option reports the chosen per-chat retention')
+  console.log('Composer context: next input estimate, independent finalized cache/speed and last actual, pending and unavailable states, and per-chat retention label passed')
 } finally {
   hooks.deregister()
 }

@@ -209,4 +209,16 @@ await setSessionMemoryRecordsPinned('other-session', [pendingRecord.id], 'pin')
 view = await loadEffectiveSessionMemory(id)
 assert.ok(view.records.some((r) => r.id === pendingRecord.id && !r.pinned), 'cross-session pin rejected')
 
+// 4. Per-chat retention profile: stored on session.contextMemory.retention, persisted, isolated between chats.
+const otherId = 'pin-store-other'
+await db.saveSession({ id: otherId, title: 'other', createdAt: 1, updatedAt: 2, messages: [] })
+assert.equal(store.useChatStore.getState().sessionCache[id].contextMemory?.retention, undefined)
+store.setSessionContextMemoryRetention(id, 'fidelity')
+assert.equal(store.useChatStore.getState().sessionCache[id].contextMemory?.retention, 'fidelity')
+await wait(async () => (await db.loadSession(id))?.contextMemory?.retention === 'fidelity')
+assert.notEqual((await db.loadSession(otherId))?.contextMemory?.retention, 'fidelity', 'other chat keeps its own retention')
+store.setSessionContextMemoryRetention(id, 'economy')
+await wait(async () => (await db.loadSession(id))?.contextMemory?.retention === 'economy')
+assert.ok((await db.loadSession(id))?.contextMemory?.fixed === '', 'existing fixed field preserved when switching retention')
+
 console.log('deepstay-memory-pin-regression: OK')

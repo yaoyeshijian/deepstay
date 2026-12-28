@@ -3,7 +3,6 @@ import type { TtsVoice } from './api/speech.js'
 import { reasoningEffortLevels, type ReasoningEffort } from './api/types.js'
 import { normalizeGeneration, type GenerationSettings } from './api/generation.js'
 import { apiEndpoint, normalizeApiBaseUrl } from './api/endpoints.js'
-import type { ContextMemoryRetention } from './chat/memoryTypes.js'
 
 export type Locale = 'zh-CN' | 'en-US'
 
@@ -77,7 +76,6 @@ type Settings = {
   thinkingCollapsed: boolean
   contextMemoryEnabled: boolean
   replayMemorySnapshots: boolean
-  contextMemoryRetention: ContextMemoryRetention
   autoPinMemory: boolean
   memoryPinApproval: boolean
   autoReadAloud: boolean
@@ -135,7 +133,6 @@ const KEYS = {
   thinkingCollapsed: 'deepstay:thinking-collapsed',
   contextMemoryEnabled: 'deepstay:context-memory-enabled',
   replayMemorySnapshots: 'deepstay:replay-memory-snapshots',
-  contextMemoryRetention: 'deepstay:context-memory-retention',
   autoPinMemory: 'deepstay:auto-pin-memory',
   memoryPinApproval: 'deepstay:memory-pin-approval',
   autoReadAloud: 'deepstay:auto-read-aloud',
@@ -417,9 +414,6 @@ export const useSettings = create<Settings>(() => ({
   thinkingCollapsed: read(KEYS.thinkingCollapsed) === 'true',
   contextMemoryEnabled: read(KEYS.contextMemoryEnabled) === 'true',
   replayMemorySnapshots: read(KEYS.replayMemorySnapshots) !== 'false',
-  contextMemoryRetention: read(KEYS.contextMemoryRetention) === 'economy' || read(KEYS.contextMemoryRetention) === 'fidelity'
-    ? read(KEYS.contextMemoryRetention) as ContextMemoryRetention
-    : 'balanced',
   autoPinMemory: read(KEYS.autoPinMemory) !== 'false',
   memoryPinApproval: read(KEYS.memoryPinApproval) === 'true',
   autoReadAloud: read(KEYS.autoReadAloud) === 'true',
@@ -652,11 +646,6 @@ export const setContextMemoryEnabled = (contextMemoryEnabled: boolean) => {
 export const setReplayMemorySnapshots = (replayMemorySnapshots: boolean) => {
   write(KEYS.replayMemorySnapshots, String(replayMemorySnapshots))
   useSettings.setState({ replayMemorySnapshots })
-}
-
-export const setContextMemoryRetention = (contextMemoryRetention: ContextMemoryRetention) => {
-  write(KEYS.contextMemoryRetention, contextMemoryRetention)
-  useSettings.setState({ contextMemoryRetention })
 }
 
 export const setAutoPinMemory = (autoPinMemory: boolean) => {

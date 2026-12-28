@@ -7,11 +7,11 @@ export const useContextPrediction = (
   paused: boolean
 ): { estimate?: ContextEstimate; estimating: boolean } => {
   const { session, text, files, system, tools, model, thinking, connection,
-    inputBudget, memoryBudget, latestReminder, automaticCompaction, replayMemorySnapshots, retention } = options
+    inputBudget, memoryBudget, latestReminder, automaticCompaction, replayMemorySnapshots } = options
   // The identity gates results immediately, including the render before effect cleanup runs.
   const request = useMemo(() => ({ session, text, files, system, tools, model, thinking, connection,
-    inputBudget, memoryBudget, latestReminder, automaticCompaction, replayMemorySnapshots, retention, paused }), [session, text, files,
-    system, tools, model, thinking, connection, inputBudget, memoryBudget, latestReminder, automaticCompaction, replayMemorySnapshots, retention, paused])
+    inputBudget, memoryBudget, latestReminder, automaticCompaction, replayMemorySnapshots, paused }), [session, text, files,
+    system, tools, model, thinking, connection, inputBudget, memoryBudget, latestReminder, automaticCompaction, replayMemorySnapshots, paused])
   const [result, setResult] = useState<{ request: typeof request; estimate?: ContextEstimate }>()
   useEffect(() => {
     if (paused) {

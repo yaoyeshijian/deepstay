@@ -33,7 +33,6 @@ globalThis.localStorage = {
 Object.defineProperty(globalThis, 'navigator', { value: { language: 'zh-CN' }, configurable: true })
 globalThis.__API_ORIGIN__ = 'https://api.deepseek.com'
 
-const settings = await import(new URL('services/settings.ts', root))
 const { previewContextMemory, CONTEXT_MEMORY_RETENTION_PROFILES, estimateContextTokens } =
   await import(new URL('services/chat/contextMemory.ts', root))
 const { MEMORY_VERSION } = await import(new URL('services/chat/memoryRecords.ts', root))
@@ -41,11 +40,7 @@ const { MEMORY_VERSION } = await import(new URL('services/chat/memoryRecords.ts'
 assert.deepEqual(CONTEXT_MEMORY_RETENTION_PROFILES.balanced, {
   coreBudget: 1_500, recallBudget: 3_000, recallWindows: 6, summaryBudget: 2_000,
 }, 'Balanced profile must preserve the exact historical budget constants')
-assert.equal(settings.useSettings.getState().contextMemoryRetention, 'balanced')
-settings.setContextMemoryRetention('fidelity')
-assert.equal(settings.useSettings.getState().contextMemoryRetention, 'fidelity')
-assert.equal(saved.get('deepstay:context-memory-retention'), 'fidelity')
-settings.setContextMemoryRetention('balanced')
+// Retention is stored per chat on session.contextMemory.retention, not in global settings (covered in store suite).
 
 // Build a long compacted branch: 14 summaries, 40 records, and many keyword-rich older messages.
 const history = []

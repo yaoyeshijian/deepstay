@@ -2,12 +2,9 @@ import { useTranslate } from '../../i18n/index.js'
 import {
   setAutoPinMemory,
   setContextMemoryEnabled,
-  setContextMemoryRetention,
   setReplayMemorySnapshots,
   useSettings,
 } from '../../services/settings.js'
-import type { ContextMemoryRetention } from '../../services/chat/memoryTypes.js'
-import { Select } from '../base/Select.js'
 import settingsStyles from './Settings.module.css'
 import appearanceStyles from './AppearanceSetting.module.css'
 
@@ -15,7 +12,6 @@ export const ContextMemorySetting = () => {
   const t = useTranslate()
   const enabled = useSettings((state) => state.contextMemoryEnabled)
   const replaySnapshots = useSettings((state) => state.replayMemorySnapshots)
-  const retention = useSettings((state) => state.contextMemoryRetention)
   const autoPin = useSettings((state) => state.autoPinMemory)
   return (
     <div className={settingsStyles.cell}>
@@ -45,21 +41,6 @@ export const ContextMemorySetting = () => {
           className={appearanceStyles.switch}
           title={t('replayMemorySnapshotsHint')}
           onChange={(event) => setReplayMemorySnapshots(event.target.checked)}
-        />
-      </div>
-      <div className={appearanceStyles.row}>
-        <span className={settingsStyles.label} title={t('contextMemoryRetentionHint')}>
-          {t('contextMemoryRetentionLabel')}
-        </span>
-        <Select
-          ariaLabel={t('contextMemoryRetentionLabel')}
-          value={retention}
-          options={([
-            ['economy', 'contextMemoryRetentionEconomy'],
-            ['balanced', 'contextMemoryRetentionBalanced'],
-            ['fidelity', 'contextMemoryRetentionFidelity'],
-          ] as const).map(([value, key]) => ({ value, label: t(key) }))}
-          onChange={(value) => setContextMemoryRetention(value as ContextMemoryRetention)}
         />
       </div>
       <div className={appearanceStyles.row}>
